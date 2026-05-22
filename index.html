@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Descarte Seguro</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        navy: { 900: '#003366', 800: '#004080' },
+                        safety: { orange: '#FF8C00' },
+                    },
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    animation: {
+                        'pulse-fast': 'pulse 0.5s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'bounce-short': 'bounce 0.5s infinite',
+                    }
+                },
+            },
+        }
+    </script>
+
+    <style>
+        /* Reset Crítico para Mobile Game */
+        body, html {
+            overscroll-behavior: none;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            overflow: hidden;
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            background-color: #f8fafc;
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Animação da Esteira */
+        @keyframes conveyorSlide {
+            from { background-position: 0 0; }
+            to { background-position: 0 50px; }
+        }
+
+        .animate-conveyor {
+            animation: conveyorSlide 2s linear infinite;
+            background-image: repeating-linear-gradient(0deg, transparent, transparent 49px, #cbd5e1 50px);
+        }
+
+        /* Estilo dos Itens */
+        .waste-item {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            width: 4.5rem;
+            height: 4.5rem;
+            border-radius: 9999px;
+            background-color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.875rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            border: 2px solid #f3f4f6;
+            cursor: grab;
+            z-index: 10;
+            touch-action: none;
+            will-change: top, left;
+            /* overflow: hidden; REMOVIDO para a legenda aparecer */
+        }
+
+        .waste-item img {
+            width: 70%;
+            height: 70%;
+            object-fit: contain;
+            pointer-events: none;
+        }
+
+        .waste-item.dragging {
+            z-index: 50;
+            transform: translate(-50%, -50%) scale(1.25);
+            cursor: grabbing;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2);
+            border-color: #3b82f6;
+        }
+
+        .item-label {
+            position: absolute;
+            top: 105%; /* Posiciona logo abaixo do item */
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: rgba(0, 0, 0, 0.75);
+            color: white;
+            font-size: 0.7rem;
+            font-weight: 600;
+            padding: 4px 8px;
+            border-radius: 99px;
+            white-space: nowrap;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.15s;
+            z-index: 60;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+
+        .waste-item.dragging .item-label {
+            opacity: 1;
+        }
+
+        /* Classes Utilitárias */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background-color: rgba(0, 51, 102, 0.95);
+            backdrop-filter: blur(4px);
+            z-index: 60;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .hidden { display: none !important; }
+
+        /* Área de Drop Visual nas Lixeiras */
+        .bin-drop-zone {
+            transition: transform 0.1s, background-color 0.2s;
+        }
+        .bin-drop-zone:active { transform: scale(0.95); }
+
+        /* Scroll customizado para modais */
+        .custom-scroll::-webkit-scrollbar { width: 8px; }
+        .custom-scroll::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #003366; border-radius: 4px; }
+        .custom-scroll::-webkit-scrollbar-thumb:hover { background: #004080; }
+    </style>
+<script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@^19.2.4",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.4/",
+    "react/": "https://esm.sh/react@^19.2.4/",
+    "lucide-react": "https://esm.sh/lucide-react@^0.563.0"
+  }
+}
+</script>
+<link rel="stylesheet" href="/index.css">
+</head>
+<body class="flex flex-col h-full w-full">
+
+    <!-- HEADER -->
+    <header class="bg-navy-900 text-white p-3 shadow-lg z-20 flex justify-between items-center h-16 shrink-0">
+        <div class="flex items-center gap-2">
+            <i data-lucide="shield-check" class="text-safety-orange w-6 h-6"></i>
+            <h1 class="font-bold text-lg hidden sm:block">Waste Sort Master</h1>
+            <button id="btn-help" class="ml-2 p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors">
+                <i data-lucide="info" class="w-5 h-5 text-white"></i>
+            </button>
+        </div>
+
+        <div class="flex gap-6 items-center font-mono">
+            <div class="flex flex-col items-center">
+                <span class="text-gray-400 text-[10px]">SCORE</span>
+                <span id="score-display" class="font-bold text-safety-orange text-lg">0</span>
+            </div>
+            <div class="flex flex-col items-center">
+                <span class="text-gray-400 text-[10px]">NÍVEL</span>
+                <span id="level-display" class="font-bold text-lg">1</span>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+           <button id="btn-sound" class="p-2 hover:bg-navy-800 rounded-full transition">
+               <i id="icon-sound-on" data-lucide="volume-2" class="w-5 h-5"></i>
+               <i id="icon-sound-off" data-lucide="volume-x" class="w-5 h-5 hidden"></i>
+           </button>
+           <div class="grid grid-cols-4 gap-0.5" id="lives-container">
+               <!-- Vidas via JS -->
+           </div>
+        </div>
+    </header>
+
+    <!-- ÁREA DO JOGO -->
+    <div id="game-container" class="relative flex-1 bg-slate-100 overflow-hidden">
+        
+        <!-- Padrão de Fundo -->
+        <div class="absolute inset-0 opacity-5 pointer-events-none" 
+             style="background-image: radial-gradient(#003366 1px, transparent 1px); background-size: 20px 20px;">
+        </div>
+
+        <!-- Esteira -->
+        <div class="absolute top-0 bottom-32 left-1/2 -translate-x-1/2 w-32 bg-slate-200 border-x-2 border-slate-300 opacity-50 z-0">
+             <div class="w-full h-full animate-conveyor"></div>
+        </div>
+
+        <!-- Camada de Itens -->
+        <div id="items-layer" class="absolute inset-0 z-10 w-full h-full"></div>
+
+        <!-- Popups de Feedback -->
+        <div id="feedback-msg" class="hidden absolute top-1/4 left-1/2 -translate-x-1/2 px-6 py-2 rounded-full font-bold text-white shadow-lg z-40 animate-pulse-fast"></div>
+        <div id="combo-msg" class="hidden absolute top-4 right-4 text-safety-orange font-black text-4xl rotate-12 drop-shadow-md z-30"></div>
+
+        <!-- MODAIS -->
+
+        <!-- Ajuda (In-Game) -->
+        <div id="modal-help" class="modal-overlay hidden">
+            <div class="bg-white rounded-xl shadow-2xl w-[95%] max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
+                <div class="p-4 border-b flex justify-between items-center bg-gray-50">
+                    <h2 class="text-xl font-bold text-navy-900 flex items-center gap-2">
+                        <i data-lucide="info" class="text-safety-orange"></i> Ajuda & Legendas
+                    </h2>
+                    <button id="close-help" class="p-2 hover:bg-red-100 rounded-full text-navy-900">
+                        <i data-lucide="x" class="w-6 h-6"></i>
+                    </button>
+                </div>
+                <div class="p-6 overflow-y-auto custom-scroll">
+                    <ul class="list-disc list-inside space-y-2 text-sm text-gray-700 mb-6 bg-blue-50 p-4 rounded-lg">
+                        <li><strong>Os itens descem pela tela:</strong> Fique atento à esteira!</li>
+                        <li><strong>Arraste o item:</strong> Leve-o até a lixeira correspondente.</li>
+                        <li><strong>Cuidado com as vidas:</strong> Erros ou itens perdidos reduzem vidas.</li>
+                        <li><strong>Pontuação:</strong> Acertos geram pontos e combos multiplicadores.</li>
+                        <li><strong>Dificuldade:</strong> A velocidade aumenta com o tempo.</li>
+                        <li><strong>Dúvida?</strong> Utilize este menu para ver a legenda.</li>
+                    </ul>
+                    <h3 class="font-bold text-gray-800 mb-3 border-b pb-1">Legenda de Lixeiras</h3>
+                    <div id="legend-container-help" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Menu Principal / Game Over -->
+        <div id="modal-menu" class="modal-overlay">
+            <div class="bg-white rounded-2xl shadow-2xl text-center max-w-lg w-[95%] max-h-[90vh] flex flex-col overflow-hidden border-t-8 border-safety-orange">
+                
+                <!-- Tela Iniciar -->
+                <div id="screen-start" class="flex flex-col h-full overflow-hidden">
+                    <div class="p-6 pb-2 overflow-y-auto custom-scroll flex-1">
+                        <div class="mx-auto bg-blue-100 w-16 h-16 rounded-full flex items-center justify-center mb-4">
+                            <i data-lucide="trophy" class="text-navy-900 w-8 h-8"></i>
+                        </div>
+                        <h2 class="text-2xl font-bold text-navy-900 mb-2">Descarte Seguro</h2>
+                        
+                        <!-- Instruções do Menu -->
+                        <div class="bg-slate-50 rounded-lg p-4 mb-6 text-left text-sm text-gray-600 shadow-inner border border-gray-100">
+                            <p class="font-bold text-navy-900 mb-2 flex items-center gap-2">
+                                <i data-lucide="clipboard-list" class="w-4 h-4"></i> Instruções:
+                            </p>
+                            <ul class="space-y-1.5 list-disc list-inside">
+                                <li>Os itens descem pela tela.</li>
+                                <li>Arraste o item até a lixeira correta.</li>
+                                <li>Erros reduzem vidas.</li>
+                                <li>Acertos geram pontos e combos.</li>
+                                <li>A dificuldade aumenta com o tempo.</li>
+                            </ul>
+                        </div>
+
+                        <!-- Legenda no Menu -->
+                        <h3 class="text-sm font-bold text-gray-400 uppercase tracking-widest mb-3 text-left">Legenda Rápida</h3>
+                        <div id="legend-container-menu" class="grid grid-cols-1 gap-2 text-left">
+                            <!-- Inserido via JS -->
+                        </div>
+                    </div>
+
+                    <div class="p-4 bg-white border-t border-gray-100 shrink-0">
+                        <button id="btn-play" class="w-full bg-navy-900 hover:bg-navy-800 text-white font-bold py-4 rounded-xl shadow-lg active:scale-95 transition flex items-center justify-center gap-2">
+                            <i data-lucide="play" class="w-5 h-5"></i> INICIAR TURNO
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Tela Game Over -->
+                <div id="screen-gameover" class="hidden p-8">
+                    <div class="mx-auto bg-red-100 w-16 h-16 rounded-full flex items-center justify-center mb-4">
+                        <i data-lucide="alert-triangle" class="text-red-600 w-8 h-8"></i>
+                    </div>
+                    <h2 class="text-2xl font-bold text-navy-900 mb-1">Fim de Jogo!</h2>
+                    <p class="text-gray-500 mb-6 text-sm">Biossegurança comprometida.</p>
+                    
+                    <div class="flex gap-4 mb-6">
+                        <div class="flex-1 bg-slate-50 p-2 rounded">
+                            <div class="text-xs text-gray-500">PONTOS</div>
+                            <div id="final-score" class="text-xl font-bold text-navy-900">0</div>
+                        </div>
+                        <div class="flex-1 bg-slate-50 p-2 rounded">
+                            <div class="text-xs text-gray-500">COMBO</div>
+                            <div id="final-combo" class="text-xl font-bold text-safety-orange">0</div>
+                        </div>
+                    </div>
+
+                    <button id="btn-restart" class="w-full bg-safety-orange hover:bg-orange-600 text-white font-bold py-4 rounded-xl shadow-lg active:scale-95 transition flex items-center justify-center gap-2">
+                        <i data-lucide="rotate-ccw" class="w-5 h-5"></i> TENTAR NOVAMENTE
+                    </button>
+                </div>
+
+            </div>
+        </div>
+
+    </div>
+
+    <!-- RODAPÉ LIXEIRAS -->
+    <div class="bg-white border-t border-gray-200 p-2 pb-6 z-20 h-40 shadow-[0_-5px_15px_rgba(0,0,0,0.05)] shrink-0">
+        <div id="bins-wrapper" class="grid grid-cols-4 gap-2 h-full max-w-3xl mx-auto">
+            <!-- Lixeiras JS -->
+        </div>
+    </div>
+
+    <!-- ENGINE DO JOGO -->
+    <script>
+        // --- 1. CONFIGURAÇÃO E DADOS ---
+        const CONFIG = {
+            SPAWN_RATE: 2000, 
+            BASE_SPEED: 0.10, // 1/3 slower than 0.15
+            MAX_LIVES: 8, // Changed from 4 to 8
+            LEVEL_UP_TIME: 30, // segundos
+        };
+
+        const ITEMS_DB = [
+            // BIO (Branco)
+            { id: 'b1', name: 'Tubo Sangue', type: 'bio', img: false, icon: '🩸' },
+            { id: 'b2', name: 'Luva Suja', type: 'bio', img: true, icon: 'https://cdn-icons-png.flaticon.com/512/3017/3017568.png' },
+            { id: 'b3', name: 'Placa Petri', type: 'bio', img: false, icon: '🧫' },
+            { id: 'b4', name: 'Swab', type: 'bio', img: true, icon: 'https://cdn-icons-png.flaticon.com/512/4068/4068578.png' },
+            
+            // CHEMICAL (Laranja)
+            { id: 'c1', name: 'Reagente', type: 'chemical', img: false, icon: '🧪' },
+            { id: 'c2', name: 'Solvente', type: 'chemical', img: true, icon: 'https://cdn-icons-png.flaticon.com/512/8394/8394085.png' },
+            { id: 'c3', name: 'Ácido', type: 'chemical', img: true, icon: 'https://cdn-icons-png.flaticon.com/512/62/62749.png' },
+            
+            // SHARPS (Amarelo)
+            { id: 's1', name: 'Lâmina', type: 'sharps', img: true, icon: 'https://cdn-icons-png.flaticon.com/512/7886/7886169.png' },
+            { id: 's2', name: 'Agulha', type: 'sharps', img: true, icon: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQUrc_LrBn3QYaaxkt6SoeC4cPGDQ8BGT9R6w&s' },
+            { id: 's3', name: 'Bisturi', type: 'sharps', img: true, icon: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTNfaazJy3MKpvTm9l1zDpgXT40By7MlNvdSQ&s' },
+            { id: 's4', name: 'Vidro Quebrado', type: 'sharps', img: true, icon: 'https://cdn-icons-png.flaticon.com/512/4657/4657955.png' },
+            
+            // COMMON (Azul)
+            { id: 't1', name: 'Papel', type: 'common', img: false, icon: '📄' },
+            { id: 't2', name: 'Caixa', type: 'common', img: false, icon: '📦' },
+            { id: 't3', name: 'Copo', type: 'common', img: false, icon: '🥤' },
+        ];
+
+        // Lixeiras Atualizadas (Cores Solicitadas)
+        const BINS_DB = [
+            // Biológico -> Branco
+            { 
+                id: 'bio', 
+                label: 'Biológico', 
+                color: 'text-gray-700', 
+                border: 'border-gray-300', 
+                bg: 'bg-white', 
+                lucide: 'biohazard',
+                desc: 'Resíduos infectantes ou com risco biológico (sangue, culturas, luvas usadas).'
+            },
+            // Químico -> Laranja
+            { 
+                id: 'chemical', 
+                label: 'Químico', 
+                color: 'text-orange-700', 
+                border: 'border-orange-500', 
+                bg: 'bg-orange-50', 
+                lucide: 'flask-conical',
+                desc: 'Produtos químicos, reagentes, solventes e substâncias tóxicas.'
+            },
+            // Comum -> Azul (Mantido)
+            { 
+                id: 'common', 
+                label: 'Comum', 
+                color: 'text-blue-600', 
+                border: 'border-blue-600', 
+                bg: 'bg-blue-50', 
+                lucide: 'trash-2',
+                desc: 'Resíduos que não oferecem risco biológico, químico ou perfurante (papel, plástico limpo).'
+            },
+            // Perfuro -> Amarelo
+            { 
+                id: 'sharps', 
+                label: 'Perfuro', 
+                color: 'text-yellow-700', 
+                border: 'border-yellow-400', 
+                bg: 'bg-yellow-50', 
+                lucide: 'syringe',
+                desc: 'Objetos que podem cortar ou perfurar (agulhas, lâminas, vidros quebrados).'
+            },
+        ];
+
+        // --- 2. ESTADO DO JOGO ---
+        let state = {
+            playing: false,
+            paused: false, // Added paused state
+            score: 0,
+            lives: CONFIG.MAX_LIVES,
+            level: 1,
+            combo: 0,
+            maxCombo: 0,
+            items: [], 
+            lastTime: 0,
+            spawnTimer: 0,
+            soundOn: true,
+            levelTimer: 0,
+        };
+
+        let animFrame;
+
+        // --- 3. ELEMENTOS DOM ---
+        const $ = (id) => document.getElementById(id);
+        const els = {
+            gameArea: $('game-container'),
+            itemsLayer: $('items-layer'),
+            score: $('score-display'),
+            level: $('level-display'),
+            lives: $('lives-container'),
+            bins: $('bins-wrapper'),
+            menuModal: $('modal-menu'),
+            startScreen: $('screen-start'),
+            overScreen: $('screen-gameover'),
+            helpModal: $('modal-help'),
+            legendHelp: $('legend-container-help'),
+            legendMenu: $('legend-container-menu'),
+            feedback: $('feedback-msg'),
+            combo: $('combo-msg'),
+            finalScore: $('final-score'),
+            finalCombo: $('final-combo'),
+            soundOn: $('icon-sound-on'),
+            soundOff: $('icon-sound-off'),
+        };
+
+        // --- 4. SISTEMA DE ÁUDIO ---
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+
+        function playTone(type) {
+            if (!state.soundOn) return;
+            if (ctx.state === 'suspended') ctx.resume();
+
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+
+            const now = ctx.currentTime;
+            
+            if (type === 'ok') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(500, now);
+                osc.frequency.exponentialRampToValueAtTime(1000, now + 0.1);
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.linearRampToValueAtTime(0, now + 0.1);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            } else if (type === 'err') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.linearRampToValueAtTime(100, now + 0.2);
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.linearRampToValueAtTime(0, now + 0.2);
+                osc.start(now);
+                osc.stop(now + 0.2);
+            } else if (type === 'over') {
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(200, now);
+                osc.frequency.exponentialRampToValueAtTime(50, now + 0.5);
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.linearRampToValueAtTime(0, now + 0.5);
+                osc.start(now);
+                osc.stop(now + 0.5);
+            }
+        }
+
+        // --- 5. RENDERIZAÇÃO INICIAL ---
+        function init() {
+            // Renderizar Lixeiras
+            els.bins.innerHTML = BINS_DB.map(bin => `
+                <div id="bin-${bin.id}" class="bin-drop-zone relative flex flex-col items-center justify-end pb-2 rounded-xl border-b-4 ${bin.bg} ${bin.border} ${bin.color} h-full select-none">
+                    <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 opacity-20 transform scale-150 pointer-events-none">
+                        <i data-lucide="${bin.lucide}" class="w-10 h-10"></i>
+                    </div>
+                    <div class="z-10 bg-white/80 p-1.5 rounded-full mb-1 shadow-sm backdrop-blur-sm pointer-events-none">
+                        <i data-lucide="${bin.lucide}" class="w-6 h-6"></i>
+                    </div>
+                    <span class="font-bold text-[10px] uppercase tracking-wider z-10 bg-white/90 px-2 rounded pointer-events-none border border-gray-100">
+                        ${bin.label}
+                    </span>
+                    <div class="absolute inset-1 border-2 border-dashed border-current opacity-30 rounded-lg pointer-events-none"></div>
+                </div>
+            `).join('');
+
+            // Função para gerar HTML da legenda
+            const generateLegendHTML = () => BINS_DB.map(bin => {
+                const items = ITEMS_DB.filter(i => i.type === bin.id).map(i => {
+                    return i.img ? 
+                        `<div class="flex items-center gap-2 bg-white/80 px-2 py-1 rounded shadow-xs border border-gray-100">
+                            <img src="${i.icon}" class="w-7 h-7 object-contain" alt="${i.name}"/>
+                            <span class="text-[10px] font-medium">${i.name}</span>
+                        </div>` : 
+                        `<div class="flex items-center gap-2 bg-white/80 px-2 py-1 rounded shadow-xs border border-gray-100">
+                            <span class="text-2xl">${i.icon}</span>
+                            <span class="text-[10px] font-medium">${i.name}</span>
+                        </div>`;
+                }).join('');
+                
+                return `
+                    <div class="flex flex-col gap-3 p-4 rounded-xl bg-white border-2 ${bin.border} shadow-sm">
+                        <div class="flex items-center gap-3">
+                            <div class="p-3 rounded-full ${bin.bg} shadow-xs border border-gray-100 ${bin.color}">
+                                <i data-lucide="${bin.lucide}" class="w-10 h-10"></i>
+                            </div>
+                            <div class="font-bold text-sm uppercase tracking-wide ${bin.color}">${bin.label}</div>
+                        </div>
+                        <p class="text-[11px] text-gray-500 leading-tight italic">${bin.desc}</p>
+                        <div class="flex flex-wrap gap-2 mt-1 border-t pt-3 border-gray-50">${items}</div>
+                    </div>
+                `
+            }).join('');
+
+            // Inserir Legendas no Menu e na Ajuda
+            const legendHTML = generateLegendHTML();
+            els.legendHelp.innerHTML = legendHTML;
+            els.legendMenu.innerHTML = legendHTML;
+
+            updateLives();
+            lucide.createIcons();
+
+            // Event Listeners
+            $('btn-play').onclick = startGame;
+            $('btn-restart').onclick = startGame;
+            $('btn-help').onclick = () => toggleHelp(true);
+            $('close-help').onclick = () => toggleHelp(false);
+            $('btn-sound').onclick = toggleSound;
+        }
+
+        function toggleHelp(show) {
+            if (show) {
+                state.paused = true;
+                els.helpModal.classList.remove('hidden');
+                lucide.createIcons();
+            } else {
+                state.paused = false;
+                els.helpModal.classList.add('hidden');
+                if (state.playing) {
+                    state.lastTime = performance.now();
+                    gameLoop(performance.now());
+                }
+            }
+        }
+
+        function toggleSound() {
+            state.soundOn = !state.soundOn;
+            if(state.soundOn) {
+                els.soundOn.classList.remove('hidden');
+                els.soundOff.classList.add('hidden');
+            } else {
+                els.soundOn.classList.add('hidden');
+                els.soundOff.classList.remove('hidden');
+            }
+        }
+
+        function updateLives() {
+            els.lives.innerHTML = Array(CONFIG.MAX_LIVES).fill(0).map((_, i) => 
+                `<i data-lucide="heart" class="w-5 h-5 ${i < state.lives ? 'text-red-500 fill-red-500' : 'text-gray-300'}"></i>`
+            ).join('');
+            lucide.createIcons();
+        }
+
+        // --- 6. CORE GAME LOOP ---
+        
+        function startGame() {
+            // Reset
+            state.playing = true;
+            state.score = 0;
+            state.lives = CONFIG.MAX_LIVES;
+            state.level = 1;
+            state.combo = 0;
+            state.items = [];
+            state.spawnTimer = 0;
+            state.levelTimer = 0;
+            state.lastTime = performance.now();
+
+            // UI Reset
+            els.itemsLayer.innerHTML = '';
+            els.score.innerText = '0';
+            els.level.innerText = '1';
+            updateLives();
+            els.menuModal.classList.add('hidden');
+            els.startScreen.classList.remove('hidden'); 
+            els.overScreen.classList.add('hidden');
+            
+            cancelAnimationFrame(animFrame);
+            gameLoop(performance.now());
+        }
+
+        function stopGame() {
+            state.playing = false;
+            playTone('over');
+            
+            els.finalScore.innerText = state.score;
+            els.finalCombo.innerText = state.maxCombo;
+            
+            els.startScreen.classList.add('hidden');
+            els.overScreen.classList.remove('hidden');
+            els.menuModal.classList.remove('hidden');
+        }
+
+        function spawnItem() {
+            const data = ITEMS_DB[Math.floor(Math.random() * ITEMS_DB.length)];
+            const el = document.createElement('div');
+            el.className = 'waste-item';
+            
+            // Renderizar Imagem ou Emoji
+            const content = data.img 
+                ? `<img src="${data.icon}" alt="${data.name}" draggable="false">` 
+                : data.icon;
+
+            el.innerHTML = `${content}<div class="item-label">${data.name}</div>`;
+            
+            // Posição X aleatória (10% a 90%)
+            const startX = 10 + Math.random() * 80;
+            
+            el.onpointerdown = (e) => startDrag(e, itemObj);
+
+            els.itemsLayer.appendChild(el);
+
+            const itemObj = {
+                id: Math.random().toString(36),
+                el: el,
+                data: data,
+                x: startX,
+                y: -15, // começa acima da tela
+                speed: CONFIG.BASE_SPEED + (state.level * 0.05),
+                dragging: false
+            };
+
+            state.items.push(itemObj);
+        }
+
+        function gameLoop(time) {
+            if (!state.playing || state.paused) return;
+
+            const delta = time - state.lastTime;
+            state.lastTime = time;
+
+            // Nível Timer
+            state.levelTimer += delta;
+            if (state.levelTimer > CONFIG.LEVEL_UP_TIME * 1000) {
+                state.level++;
+                state.levelTimer = 0;
+                els.level.innerText = state.level;
+                showFeedback(`Nível ${state.level}!`, 'good');
+            }
+
+            // Spawn Timer
+            state.spawnTimer += delta;
+            // A cada 2 níveis, aumenta a frequência de spawn (diminui o tempo)
+            const levelFactor = Math.floor((state.level - 1) / 2);
+            const currentSpawnRate = Math.max(400, CONFIG.SPAWN_RATE * Math.pow(0.8, levelFactor));
+            
+            if (state.spawnTimer > currentSpawnRate) {
+                spawnItem();
+                state.spawnTimer = 0;
+            }
+
+            // Atualizar Itens
+            for (let i = state.items.length - 1; i >= 0; i--) {
+                const item = state.items[i];
+                
+                if (!item.dragging) {
+                    // Velocidade aumenta em 1/3 a cada nível
+                    const speedFactor = Math.pow(1.33, state.level - 1);
+                    const currentSpeed = CONFIG.BASE_SPEED * speedFactor;
+                    
+                    item.y += currentSpeed * (delta / 16);
+
+                    if (item.y > 115) {
+                        handleMiss();
+                        item.el.remove();
+                        state.items.splice(i, 1);
+                        continue;
+                    }
+                    
+                    item.el.style.left = item.x + '%';
+                    item.el.style.top = item.y + '%';
+                }
+            }
+
+            animFrame = requestAnimationFrame(gameLoop);
+        }
+
+        // --- 7. DRAG AND DROP (POINTER EVENTS) ---
+
+        function startDrag(e, item) {
+            if (!state.playing) return;
+            e.preventDefault();
+            
+            item.dragging = true;
+            item.el.classList.add('dragging');
+            item.el.setPointerCapture(e.pointerId);
+
+            item.el.onpointermove = (ev) => onDragMove(ev, item);
+            item.el.onpointerup = (ev) => onDragEnd(ev, item);
+            item.el.onpointercancel = (ev) => onDragEnd(ev, item);
+        }
+
+        function onDragMove(e, item) {
+            if (!item.dragging) return;
+            e.preventDefault();
+
+            const rect = els.gameArea.getBoundingClientRect();
+            const x = ((e.clientX - rect.left) / rect.width) * 100;
+            const y = ((e.clientY - rect.top) / rect.height) * 100;
+
+            item.x = x;
+            item.y = y;
+            
+            item.el.style.left = x + '%';
+            item.el.style.top = y + '%';
+        }
+
+        function onDragEnd(e, item) {
+            if (!item.dragging) return;
+            
+            item.dragging = false;
+            item.el.classList.remove('dragging');
+            item.el.releasePointerCapture(e.pointerId);
+            
+            item.el.onpointermove = null;
+            item.el.onpointerup = null;
+
+            checkCollision(item);
+        }
+
+        function checkCollision(item) {
+            const itemRect = item.el.getBoundingClientRect();
+            let hitBin = null;
+
+            for (const bin of BINS_DB) {
+                const binEl = $('bin-' + bin.id);
+                const binRect = binEl.getBoundingClientRect();
+
+                if (
+                    itemRect.right > binRect.left &&
+                    itemRect.left < binRect.right &&
+                    itemRect.bottom > binRect.top &&
+                    itemRect.top < binRect.bottom
+                ) {
+                    hitBin = bin.id;
+                    break;
+                }
+            }
+
+            if (hitBin) {
+                item.el.remove();
+                state.items = state.items.filter(i => i !== item);
+
+                if (hitBin === item.data.type) {
+                    handleSuccess();
+                } else {
+                    handleFail('Lixeira Errada!');
+                }
+            }
+        }
+
+        // --- 8. LÓGICA DE PONTUAÇÃO ---
+
+        function handleSuccess() {
+            playTone('ok');
+            state.combo++;
+            if(state.combo > state.maxCombo) state.maxCombo = state.combo;
+
+            const points = 100 + (state.combo * 10);
+            state.score += points;
+            els.score.innerText = state.score;
+
+            showFeedback(`+${points}`, 'good');
+
+            if (state.combo > 1) {
+                showCombo(state.combo);
+            }
+        }
+
+        function handleFail(msg) {
+            playTone('err');
+            state.combo = 0;
+            state.lives--;
+            updateLives();
+            showFeedback(msg, 'bad');
+
+            if (state.lives <= 0) {
+                stopGame();
+            }
+        }
+
+        function handleMiss() {
+            handleFail('Item Perdido!');
+        }
+
+        // --- 9. FEEDBACK VISUAL ---
+
+        function showFeedback(text, type) {
+            els.feedback.innerText = text;
+            els.feedback.className = `absolute top-1/4 left-1/2 -translate-x-1/2 px-6 py-2 rounded-full font-bold text-white shadow-lg z-50 animate-pulse-fast whitespace-nowrap ${type === 'good' ? 'bg-green-500' : 'bg-red-500'}`;
+            els.feedback.classList.remove('hidden');
+            
+            setTimeout(() => {
+                els.feedback.classList.add('hidden');
+            }, 800);
+        }
+
+        function showCombo(val) {
+            els.combo.innerText = `${val}x!`;
+            els.combo.classList.remove('hidden');
+            setTimeout(() => {
+                els.combo.classList.add('hidden');
+            }, 1000);
+        }
+
+        // Iniciar
+        init();
+
+    </script>
+</body>
+</html>
